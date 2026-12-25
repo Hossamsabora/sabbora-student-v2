@@ -42,7 +42,7 @@ function peerOptsFor(h){
   if(h){ o.host=h; o.port=443; o.path='/'; o.secure=true; o.key=(SIGNAL.key||'peerjs'); }
   return o;
 }
-var SBL_ALL=['sabbora-signal.onrender.com','sabbora-signal.hossam-sabbora.workers.dev'];
+var SBL_ALL=['sabbora-signal.onrender.com'];
 function sblHosts(){ var cur=SIGNAL.host||''; var mem=''; try{ mem=localStorage.getItem('sbl_ok_host')||''; }catch(e){}
   var out=[]; function push(h){ if(h&&out.indexOf(h)<0) out.push(h); }
   if(SBL_ALL.indexOf(mem)>=0) push(mem);
@@ -595,25 +595,25 @@ function paintStream(kind, s){
     if(sessionClosed) return;
     var hosts=sblHosts(), h=hosts[attempt%hosts.length], token=++attemptToken;
     var pill=$('s-conn'), guard=null, peerOpened=false;
-    pill.textContent=joined?'بيرجع الاتصال…':(attempt===0?'بيدخل…':'بجرّب السيرفر التاني…');
+    pill.textContent=joined?'بيرجع الاتصال…':(attempt===0?'جاري الاتصال بالسيرفر… (ممكن ياخد ٣٠ ثانية أول مرة)':'بنحاول تاني…');
     pill.className='sbl-pill';
     function current(){return token===attemptToken&&!sessionClosed;}
     function lost(restart){
       if(!current()) return;
       ++attemptToken; clearTimeout(guard); clearTransport();
       var next=restart?0:attempt+1;
-      if(!joined&&next>=hosts.length*2){
+      if(!joined&&next>=4){
         pill.textContent='مفيش اتصال — جرّب تاني'; pill.className='sbl-pill bad';
         $('s-go').disabled=false; $('s-go').textContent='حاول تاني'; joining=false;
         return;
       }
-      pill.textContent=joined?'الاتصال انقطع. بنحاول نرجّعك…':'بيدخل…';
+      pill.textContent=joined?'الاتصال انقطع. بنحاول نرجّعك…':(attempt?'بيدخل…':'جاري الاتصال بالسيرفر… (ممكن ياخد ٣٠ ثانية أول مرة)');
       clearTimeout(retryTimer);
       retryTimer=setTimeout(function(){joinTry(name,next);},joined?Math.min(8000,400*Math.pow(2,Math.min(next,5))):300);
     }
     try{ peer=new Peer(peerOptsFor(h)); }catch(e){ lost(false); return; }
     var p=peer;
-    guard=setTimeout(function(){lost(false);},h==='sabbora-signal.onrender.com'&&attempt!==0?25000:5000);
+    guard=setTimeout(function(){lost(false);},attempt!==0?25000:45000);
     p.on('disconnected',function(){lost(!!(conn&&conn.open));});
     p.on('close',function(){lost(!!(conn&&conn.open));});
     p.on('error',function(e){
