@@ -556,7 +556,7 @@ function paintStream(kind, s){
     toast(t?'المايك شغال — تقدر تتكلم':'المدرس قفل المايك'); }
 
   var attemptToken=0, retryTimer=null, joined=false, sessionClosed=false, joining=false;
-  var sid=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(n){return n.toString(16).padStart(2,'0');}).join('');
+  var sid=(function(){try{var v=sessionStorage.getItem('sbl_sid');if(v&&/^[0-9a-f]{32}$/.test(v))return v;}catch(e){}var nn=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(x){return x.toString(16).padStart(2,'0');}).join('');try{sessionStorage.setItem('sbl_sid',nn);}catch(e){}return nn;})();
   var iceQueue=[], mediaDisconnectTimer=null, keySeq=0, resetAtKey=false, firstTalkAfterReconnect=false;
   window.__stu={get pc(){return pc;},get conn(){return conn;},get mic(){return micTrack;}};
   function disposeAudio(el,stream){
@@ -760,10 +760,22 @@ function paintStream(kind, s){
   $('s-chatbtn').onclick=function(){ if(!chatBox) addChat({from:'المدرس',text:'الشات جاهز — اكتب سؤالك.'}); chatBox.scrollIntoView({behavior:'smooth'}); };
 
   /* drawing */
+  function boardPoint(e){
+    var r=cv.getBoundingClientRect();
+    var ar=(typeof boardAR==='function'?(boardAR()||0):0)||(r.width/(r.height||1));
+    var dstA=r.width/(r.height||1), sx, sy, dx=0, dy=0;
+    if(ar>dstA){ sx=r.width; sy=r.width/ar; dy=(r.height-sy)/2; }
+    else { sy=r.height; sx=r.height*ar; dx=(r.width-sx)/2; }
+    return [((e.clientX-r.left)-dx)/sx, ((e.clientY-r.top)-dy)/sy];
+  }
+  function boardARForInk(){
+    try{ var a=(typeof boardAR==='function')?boardAR():0; if(a>0.2) return a; }catch(e){}
+    var r=cv.getBoundingClientRect(); return r.width/(r.height||1);
+  }
   cv.addEventListener('pointerdown',function(e){
     if(!write){ toast('مش مسموح لك تكتب — استنى المدرس يسمح لك'); return; }
     var r=cv.getBoundingClientRect();
-    mine={id:'s'+Date.now()+Math.floor(Math.random()*999),color:'#7d3c98',w:2.4,ar:(r.width/(r.height||1)),pts:[[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]]};
+    mine={id:'s'+Date.now()+Math.floor(Math.random()*999),color:'#7d3c98',w:2.4,ar:boardARForInk(),pts:[boardPoint(e)]};
     window.__stuPend=[mine.pts[0]]; window.__stuLastSend=0;
     try{ cv.setPointerCapture(e.pointerId); }catch(x){}
     sig({t:'st-begin', s:{id:mine.id, ar:mine.ar, color:mine.color, w:mine.w, pts:[mine.pts[0]]}});
@@ -772,7 +784,7 @@ function paintStream(kind, s){
     if(!mine) return;
     var r=cv.getBoundingClientRect();
     var evs=(e.getCoalescedEvents&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
-    for(var k=0;k<evs.length;k++){ var ev=evs[k]; mine.pts.push([(ev.clientX-r.left)/r.width,(ev.clientY-r.top)/r.height]); window.__stuPend.push([(ev.clientX-r.left)/r.width,(ev.clientY-r.top)/r.height]); }
+    for(var k=0;k<evs.length;k++){ var ev=evs[k]; var bp=boardPoint(ev); mine.pts.push(bp); window.__stuPend.push(bp); }
     if(!window.__stuRaf){ window.__stuRaf=setTimeout(function(){ window.__stuRaf=null; redraw(); }, 50); }
     var now=Date.now();
     if(now-window.__stuLastSend>30 && window.__stuPend.length){
