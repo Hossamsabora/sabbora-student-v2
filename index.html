@@ -17,6 +17,21 @@
 //# sourceMappingURL=peerjs.min.js.map
 
 </script>
+
+<style id="sabm-stu">
+@media (max-width:600px){
+  #sab-stu-stage.sab-has-share{flex-direction:column!important}
+  #sab-stu-stage.sab-has-share #sab-received{flex:1 1 auto!important;width:100%!important;min-height:0!important;border-inline-start:0!important}
+  #sab-stu-stage.sab-has-share #sab-svid{width:100%!important;height:100%!important;object-fit:contain!important}
+  #sab-stu-stage.sab-has-share{position:relative!important}
+  #sab-stu-stage.sab-has-share .sbl-stu-main{position:absolute!important;inset:0!important;background:transparent!important;z-index:5!important;padding:0!important;min-height:0!important;flex:0 0 auto!important}
+  #sab-stu-stage.sab-has-share .sbl-stu-main canvas{width:100%!important;height:100%!important;max-height:none!important;background:transparent!important;box-shadow:none!important;border-radius:0!important;transform:none!important;left:0!important;top:0!important}
+}
+#sab-writehint{position:fixed;left:8px;right:8px;top:52px;z-index:2147483000;background:#1d4ed8;color:#fff;
+  font:600 13px/1.5 'Noto Kufi Arabic',system-ui,Tahoma,sans-serif;text-align:center;padding:9px 12px;border-radius:12px;
+  box-shadow:0 6px 18px rgba(0,0,0,.3);opacity:0;transition:opacity .35s;pointer-events:none;direction:rtl}
+#sab-writehint.on{opacity:1}
+</style>
 </head>
 <body>
 <script>
@@ -1174,5 +1189,64 @@ setInterval(function(){
 },1200);
 })();
 
-</script></body>
+</script>
+<script id="sabm-stuhint">
+(function(){
+  function show(){
+    if(document.getElementById('sab-writehint')) return;
+    var d=document.createElement('div'); d.id='sab-writehint';
+    d.textContent='✍️ اكتب بإصبعك على شاشة المدرس';
+    document.body.appendChild(d);
+    setTimeout(function(){ d.classList.add('on'); },120);
+    setTimeout(function(){ d.classList.remove('on'); },5200);
+    setTimeout(function(){ if(d.parentNode) d.parentNode.removeChild(d); },5800);
+  }
+  var shown=false;
+  function maybe(){
+    if(shown) return true;
+    var st=document.getElementById('sab-stu-stage');
+    if(st && st.classList.contains('sab-has-share')){ shown=true; show(); return true; }
+    return false;
+  }
+  try{ new MutationObserver(function(){ maybe(); }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}); }catch(e){}
+  var iv=setInterval(function(){ if(maybe()) clearInterval(iv); },500);
+})();
+</script>
+
+<script id="sabm-overlay">
+(function(){
+  function I(el,k,v){ if(el) el.style.setProperty(k,v,'important'); }
+  function place(){
+    var st=document.getElementById('sab-stu-stage');
+    if(!st || !st.classList.contains('sab-has-share')) return false;
+    var rec=document.getElementById('sab-received');
+    var main=st.querySelector('.sbl-stu-main');
+    var cv=document.getElementById('s-cv');
+    if(!rec||!main||!cv) return false;
+    if(innerWidth>600) return false;
+    var sr=st.getBoundingClientRect(), rr=rec.getBoundingClientRect();
+    if(rr.width<40||rr.height<40) return false;
+    I(st,'position','relative');
+    I(main,'position','absolute');
+    I(main,'left',Math.round(rr.left-sr.left)+'px');
+    I(main,'top',Math.round(rr.top-sr.top)+'px');
+    I(main,'width',Math.round(rr.width)+'px');
+    I(main,'height',Math.round(rr.height)+'px');
+    I(main,'padding','0'); I(main,'background','transparent'); I(main,'z-index','5');
+    I(main,'min-height','0'); I(main,'flex','0 0 auto');
+    I(main,'display','block'); I(main,'visibility','visible'); I(main,'opacity','1');
+    I(cv,'display','block'); I(cv,'visibility','visible'); I(cv,'opacity','1'); I(cv,'pointer-events','auto');
+    I(cv,'position','absolute'); I(cv,'left','0'); I(cv,'top','0');
+    I(cv,'width','100%'); I(cv,'height','100%');
+    I(cv,'transform','none'); I(cv,'max-height','none');
+    I(cv,'background','transparent'); I(cv,'box-shadow','none'); I(cv,'border-radius','0');
+    return true;
+  }
+  try{ new MutationObserver(function(){ place(); }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']}); }catch(e){}
+  setInterval(place,600);
+  addEventListener('resize',place);
+  place();
+})();
+</script>
+</body>
 </html>
