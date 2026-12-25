@@ -937,6 +937,42 @@ function say(t){
   }catch(e){}
 }
 
+/* ---------- exclusive share layout: board OR shared screen ---------- */
+(function(){
+  if(document.getElementById('sblcam-css')) return;
+  var st=document.createElement('style'); st.id='sblcam-css';
+  st.textContent='#sab-stu-stage.sab-full-share .sbl-stu-main{display:none!important}'
+   +'#sab-stu-stage.sab-full-share #sab-received{display:block!important;flex:1 1 100%!important;border-inline-start:0!important;min-height:0!important}'
+   +'#sbl-relay.sab-full{left:0!important;right:0!important;top:0!important;bottom:0!important;width:auto!important;border-radius:0!important;z-index:2147482500}';
+  (document.head||document.documentElement).appendChild(st);
+})();
+function applyLayout(){
+  var stage=document.getElementById('sab-stu-stage'); if(!stage) return;
+  var mode=window.__sblStuMode||'';
+  var screen=(mode==='monitor'||mode==='window'||mode==='browser'||mode==='display');
+  stage.classList.toggle('sab-full-share',screen);
+  if(mode==='board'||!mode) stage.classList.remove('sab-has-share');
+  var relay=document.getElementById('sbl-relay');
+  if(relay&&relay.style.display==='block'){ stage.classList.add('sab-full-share'); var m=document.querySelector('.sbl-stu-main'); if(m) m.style.display='none'; }
+}
+function hookShare(){
+  var S=window.__sabShare;
+  if(!S||S.__sblWrapped) return;
+  var orig=S.studentData;
+  S.studentData=function(d){
+    var r=orig.apply(this,arguments);
+    try{
+      if(d&&d.t==='sab-start') window.__sblStuMode=d.mode||'';
+      else if(d&&d.t==='sab-stop') window.__sblStuMode='';
+      applyLayout();
+    }catch(e){}
+    return r;
+  };
+  S.__sblWrapped=1;
+}
+setInterval(hookShare,700); hookShare();
+setInterval(applyLayout,900);
+
 /* ---------- teacher camera tile ---------- */
 function tile(){
   var el=$('sbl-tcam'); if(el) return el;
@@ -1097,7 +1133,15 @@ function relayEl(){
 }
 function relayShow(d){
   var el=relayEl();
-  if(!d.on){ el.style.display='none'; return; }
+  if(!d.on){
+    el.style.display='none'; el.classList.remove('sab-full');
+    var m=document.querySelector('.sbl-stu-main'); if(m) m.style.display='';
+    applyLayout();
+    return;
+  }
+  el.classList.add('sab-full');
+  var mm=document.querySelector('.sbl-stu-main'); if(mm) mm.style.display='none';
+  var stg=document.getElementById('sab-stu-stage'); if(stg) stg.classList.add('sab-full-share');
   $('sbl-relay-n').textContent='شاشة: '+(d.name||'طالب');
   el.style.display='block';
   var pc=S().pc; if(!pc||!pc.getTransceivers) return;
