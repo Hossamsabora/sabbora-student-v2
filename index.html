@@ -410,7 +410,7 @@ function startStudent(opts){
   injectCSS();
   opts=opts||{};
   var code=(opts.code||'').replace(/[^0-9A-Za-z]/g,'').toUpperCase();
-  var peer=null, conn=null, pc=null, mic=null, micTrack=null, write=false, talk=false;
+  var peer=null, conn=null, pc=null, mic=null, micTrack=null, write=true, talk=false;
   var stuSender=null, allowed=false, want=false, teacherEl=null, classEl=null, spkOn=true;
   var baseImg=null, baseW=1280, baseH=720, strokes=[], mine=null;
   var teacherStream=null, classStream=null;
@@ -801,7 +801,7 @@ function paintStream(kind, s){
 
   $('s-go').onclick=join;
   $('s-nm-in').addEventListener('keydown',function(e){ if(e.key==='Enter') join(); });
-  fit(); setPerm(false); setTalk(false);
+  fit(); setPerm(true); setTalk(false);
 }
 
 window.SabboraLive={startTeacher:startTeacher, startStudent:startStudent, setStudentBase:function(u){STUDENT_BASE=u;}, setSignal:function(cfg){ if(cfg) for(var k in cfg) SIGNAL[k]=cfg[k]; return SIGNAL; }};
