@@ -910,5 +910,213 @@ window.__sabShare={studentData:studentData,stuVideo:stuVideo,resetStudent:resetS
   });
 })();
 </script>
-<script id='sblcur388'>(function(){if(window.__sblCur)return;window.__sblCur=1;var e=document.createElement('div');e.style.cssText='position:fixed;width:12px;height:12px;border-radius:50%;border:2px solid #1d4ed8;background:rgba(29,78,216,.15);pointer-events:none;z-index:2147483600;display:none;transform:translate(-50%,-50%);transition:width .08s,height .08s';document.body.appendChild(e);document.addEventListener('pointermove',function(ev){e.style.display='block';e.style.left=ev.clientX+'px';e.style.top=ev.clientY+'px'},true);document.addEventListener('pointerdown',function(){e.style.width='8px';e.style.height='8px'},true);document.addEventListener('pointerup',function(){e.style.width='12px';e.style.height='12px'},true);document.addEventListener('pointerleave',function(){e.style.display='none'},true);})();</script></body>
+<script id='sblcur388'>(function(){if(window.__sblCur)return;window.__sblCur=1;var e=document.createElement('div');e.style.cssText='position:fixed;width:12px;height:12px;border-radius:50%;border:2px solid #1d4ed8;background:rgba(29,78,216,.15);pointer-events:none;z-index:2147483600;display:none;transform:translate(-50%,-50%);transition:width .08s,height .08s';document.body.appendChild(e);document.addEventListener('pointermove',function(ev){e.style.display='block';e.style.left=ev.clientX+'px';e.style.top=ev.clientY+'px'},true);document.addEventListener('pointerdown',function(){e.style.width='8px';e.style.height='8px'},true);document.addEventListener('pointerup',function(){e.style.width='12px';e.style.height='12px'},true);document.addEventListener('pointerleave',function(){e.style.display='none'},true);})();</script><script id="sblcam-student">
+/* ===== sblcam student: teacher camera tile + student camera + student screen share + peer share ===== */
+(function(){
+if(window.__SBLCAM_S) return; window.__SBLCAM_S=1;
+var ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}]};
+var camStream=null, camOn=false, camSender=null;
+var scrStream=null, scrOn=false, scrSender=null;
+var up=null, hiddenCam=false;
+try{ hiddenCam=localStorage.getItem('sbl_tcam_hidden')==='1'; }catch(e){}
+
+function $(id){ return document.getElementById(id); }
+function S(){ return window.__stu||{}; }
+function send(m){ try{ var c=S().conn; if(c&&c.open) c.send(m); }catch(e){} }
+
+var toastEl=null;
+function say(t){
+  try{
+    if(!toastEl){
+      toastEl=document.createElement('div'); toastEl.id='sbl-cam-toast';
+      toastEl.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:2147483000;background:#12233d;color:#fff;padding:8px 14px;border-radius:10px;font:700 13px system-ui,Tahoma,sans-serif;direction:rtl;box-shadow:0 6px 18px #0006;opacity:0;transition:opacity .2s;pointer-events:none';
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent=t; toastEl.style.opacity='1';
+    clearTimeout(toastEl.__t); toastEl.__t=setTimeout(function(){ toastEl.style.opacity='0'; },2600);
+  }catch(e){}
+}
+
+/* ---------- teacher camera tile ---------- */
+function tile(){
+  var el=$('sbl-tcam'); if(el) return el;
+  el=document.createElement('div'); el.id='sbl-tcam'; el.setAttribute('dir','rtl');
+  el.style.cssText='position:fixed;left:10px;bottom:58px;z-index:2147482100;width:min(30vw,200px);background:#0a1323;border:1px solid #3a4f7a;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px #0007;display:none';
+  el.innerHTML='<div style="display:flex;align-items:center;gap:6px;padding:3px 6px;color:#fff;font:700 11px system-ui,Tahoma,sans-serif">'
+    +'<span style="flex:1">📷 المدرس</span>'
+    +'<button id="sbl-tcam-x" title="إخفاء كاميرا المدرس" style="border:0;border-radius:6px;background:#273f61;color:#fff;font:700 12px system-ui;padding:1px 7px;cursor:pointer">✕</button></div>'
+    +'<video id="sbl-tcam-v" autoplay playsinline muted style="display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#07101c"></video>';
+  document.body.appendChild(el);
+  el.querySelector('#sbl-tcam-x').onclick=function(){
+    hiddenCam=true; try{ localStorage.setItem('sbl_tcam_hidden','1'); }catch(e){}
+    el.style.display='none'; badge(true);
+  };
+  return el;
+}
+function badge(on){
+  var b=$('sbl-tcam-b');
+  if(!on){ if(b) b.style.display='none'; return; }
+  if(!b){
+    b=document.createElement('button'); b.id='sbl-tcam-b'; b.textContent='📷 المدرس';
+    b.style.cssText='position:fixed;left:10px;bottom:58px;z-index:2147482100;border:0;border-radius:999px;padding:6px 10px;background:#12233d;color:#fff;font:800 12px system-ui,Tahoma,sans-serif;cursor:pointer;box-shadow:0 4px 14px #0006';
+    b.onclick=function(){ hiddenCam=false; try{ localStorage.removeItem('sbl_tcam_hidden'); }catch(e){} b.style.display='none'; };
+    document.body.appendChild(b);
+  }
+  b.style.display='inline-block';
+}
+function tickTeacherCam(){
+  var pc=S().pc; if(!pc||!pc.getTransceivers) return;
+  var trs=pc.getTransceivers(), tr=trs[4];
+  if(!tr||!tr.receiver||!tr.receiver.track) return;
+  var track=tr.receiver.track;
+  if(track.muted){ return; }
+  if(hiddenCam){ tile().style.display='none'; badge(true); return; }
+  var el=tile(), v=$('sbl-tcam-v');
+  var cur=v.srcObject&&v.srcObject.getVideoTracks?v.srcObject.getVideoTracks()[0]:null;
+  if(cur!==track){ v.srcObject=new MediaStream([track]); v.play().catch(function(){}); }
+  el.style.display='block'; badge(false);
+}
+setInterval(tickTeacherCam,700);
+
+/* ---------- uplink (student camera + student screen -> teacher) ---------- */
+function upPc(){
+  if(up) return up;
+  up=new RTCPeerConnection(ICE);
+  up.onicecandidate=function(e){
+    if(e.candidate) send({t:'up-ice',c:{candidate:e.candidate.candidate,sdpMid:e.candidate.sdpMid,sdpMLineIndex:e.candidate.sdpMLineIndex}});
+  };
+  up.onconnectionstatechange=function(){
+    if(up&&(up.connectionState==='failed')) say('اتصال الكاميرا وقع — جرّب تقفلها وتفتحها');
+  };
+  return up;
+}
+function upOffer(){
+  var p=upPc();
+  return p.createOffer().then(function(o){ return p.setLocalDescription(o); }).then(function(){
+    send({t:'up-offer', sdp:{type:p.localDescription.type,sdp:p.localDescription.sdp},
+      cam:camStream?camStream.id:'', scr:scrStream?scrStream.id:''});
+  }).catch(function(){ say('مش قادر أبعت الكاميرا للمدرس'); });
+}
+function onMsg(d){
+  if(!d||!d.t) return;
+  if(d.t==='up-ans'){ if(up) up.setRemoteDescription(d.sdp).catch(function(){}); }
+  else if(d.t==='up-ans-ice'){ if(up&&d.c) up.addIceCandidate(d.c).catch(function(){}); }
+  else if(d.t==='peer-share'){ relayShow(d); }
+  else if(d.t==='cam-ask'){
+    if(d.on&&!camOn) toggleCam();
+    else if(!d.on&&camOn) toggleCam();
+  }
+}
+function hook(){
+  var c=S().conn;
+  if(!c){ setTimeout(hook,700); return; }
+  if(c.__camHooked) return;
+  c.__camHooked=1;
+  try{ c.on('data', onMsg); }catch(e){}
+}
+setInterval(hook,900);
+hook();
+
+/* ---------- student controls ---------- */
+function camBtn(){ return $('s-cambtn'); }
+function scrBtn(){ return $('s-scrbtn'); }
+function paintBtns(){
+  var b=camBtn(); if(b){ b.textContent=camOn?'📷 الكاميرا: شغالة':'📷 الكاميرا: مقفولة'; b.className='sbl-btn s'+(camOn?' p':''); }
+  var s=scrBtn(); if(s){ s.textContent=scrOn?'🖥️ بتشارك شاشتك':'🖥️ شارك شاشتك'; s.className='sbl-btn s'+(scrOn?' p':''); }
+}
+function toggleCam(){
+  if(camOn){
+    camOn=false;
+    if(camSender){ try{ camSender.replaceTrack(null); }catch(e){} }
+    try{ if(camStream) camStream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+    camStream=null; camSender=null; paintBtns(); upOffer(); return;
+  }
+  navigator.mediaDevices.getUserMedia({video:{width:{ideal:320,max:320},height:{ideal:240,max:240},frameRate:{ideal:10,max:12}},audio:false})
+    .then(function(st){
+      camStream=st; camOn=true;
+      var t=st.getVideoTracks()[0];
+      try{ t.contentHint='motion'; }catch(e){}
+      try{ t.onended=function(){ if(camOn) toggleCam(); }; }catch(e){}
+      camSender=upPc().addTransceiver(t,{direction:'sendonly',streams:[camStream]}).sender;
+      try{
+        var pr=camSender.getParameters(); pr.encodings=pr.encodings||[{}];
+        pr.encodings[0].maxBitrate=100000; pr.encodings[0].maxFramerate=12;
+        pr.degradationPreference='balanced';
+        camSender.setParameters(pr).catch(function(){});
+      }catch(e){}
+      paintBtns(); upOffer();
+    }).catch(function(){ say('الكاميرا مش متاحة أو الإذن مرفوض — السبورة شغالة عادي'); });
+}
+function toggleScr(){
+  if(scrOn){
+    scrOn=false;
+    if(scrSender){ try{ scrSender.replaceTrack(null); }catch(e){} }
+    try{ if(scrStream) scrStream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+    scrStream=null; scrSender=null; paintBtns(); upOffer(); return;
+  }
+  navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:10,max:15}},audio:false})
+    .then(function(st){
+      scrStream=st; scrOn=true;
+      var t=st.getVideoTracks()[0];
+      try{ t.contentHint='detail'; }catch(e){}
+      try{ t.onended=function(){ if(scrOn) toggleScr(); }; }catch(e){}
+      scrSender=upPc().addTransceiver(t,{direction:'sendonly',streams:[scrStream]}).sender;
+      try{
+        var sp2=scrSender.getParameters(); sp2.encodings=sp2.encodings||[{}];
+        sp2.encodings[0].maxBitrate=400000; sp2.encodings[0].maxFramerate=10;
+        scrSender.setParameters(sp2).catch(function(){});
+      }catch(e){}
+      paintBtns(); upOffer(); say('بتشارك شاشتك مع المدرس');
+    }).catch(function(){ say('مشاركة الشاشة اتلغت'); });
+}
+function buttons(){
+  var bar=document.querySelector('.sbl-stu-bar');
+  if(!bar||$('s-cambtn')) return;
+  var mic=$('s-micbtn');
+  var b=document.createElement('button'); b.className='sbl-btn s'; b.id='s-cambtn'; b.textContent='📷 الكاميرا: مقفولة'; b.onclick=toggleCam;
+  var s=document.createElement('button'); s.className='sbl-btn s'; s.id='s-scrbtn'; s.textContent='🖥️ شارك شاشتك'; s.onclick=toggleScr;
+  if(mic&&mic.nextSibling){ bar.insertBefore(b,mic.nextSibling); bar.insertBefore(s,b.nextSibling); }
+  else { bar.appendChild(b); bar.appendChild(s); }
+  paintBtns();
+}
+setInterval(buttons,900);
+buttons();
+
+/* ---------- relayed student screen (teacher pressed "show to all") ---------- */
+function relayEl(){
+  var el=$('sbl-relay'); if(el) return el;
+  el=document.createElement('div'); el.id='sbl-relay'; el.setAttribute('dir','rtl');
+  el.style.cssText='position:fixed;right:10px;bottom:58px;z-index:2147482090;width:min(34vw,260px);background:#0a1323;border:1px solid #3a4f7a;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px #0007;display:none';
+  el.innerHTML='<div style="display:flex;align-items:center;gap:6px;padding:3px 6px;color:#fff;font:700 11px system-ui,Tahoma,sans-serif">'
+    +'<span id="sbl-relay-n" style="flex:1">طالب بيشارك</span>'
+    +'<button id="sbl-relay-x" style="border:0;border-radius:6px;background:#273f61;color:#fff;font:700 12px system-ui;padding:1px 7px;cursor:pointer">✕</button></div>'
+    +'<video id="sbl-relay-v" autoplay playsinline muted style="display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#07101c"></video>';
+  document.body.appendChild(el);
+  el.querySelector('#sbl-relay-x').onclick=function(){ el.style.display='none'; };
+  return el;
+}
+function relayShow(d){
+  var el=relayEl();
+  if(!d.on){ el.style.display='none'; return; }
+  $('sbl-relay-n').textContent='شاشة: '+(d.name||'طالب');
+  el.style.display='block';
+  var pc=S().pc; if(!pc||!pc.getTransceivers) return;
+  var tr=pc.getTransceivers()[5];
+  var v=$('sbl-relay-v');
+  if(tr&&tr.receiver&&tr.receiver.track&&v.srcObject===null){
+    v.srcObject=new MediaStream([tr.receiver.track]); v.play().catch(function(){});
+  }
+}
+/* keep the relayed video attached if the track becomes available later */
+setInterval(function(){
+  var el=$('sbl-relay'); if(!el||el.style.display==='none') return;
+  var pc=S().pc; if(!pc||!pc.getTransceivers) return;
+  var tr=pc.getTransceivers()[5]; var v=$('sbl-relay-v');
+  if(tr&&tr.receiver&&tr.receiver.track&&!v.srcObject){
+    v.srcObject=new MediaStream([tr.receiver.track]); v.play().catch(function(){});
+  }
+},1200);
+})();
+
+</script></body>
 </html>
