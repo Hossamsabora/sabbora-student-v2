@@ -32,6 +32,45 @@
   box-shadow:0 6px 18px rgba(0,0,0,.3);opacity:0;transition:opacity .35s;pointer-events:none;direction:rtl}
 #sab-writehint.on{opacity:1}
 </style>
+<style>
+@keyframes sblPulse{0%,100%{box-shadow:0 0 0 0 rgba(231,76,60,.7)}50%{box-shadow:0 0 0 10px rgba(231,76,60,0)}}
+#sbl-audio-warn{position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:2147483000;background:#c0392b;color:#fff;
+ font:600 13px/1.5 system-ui,sans-serif;padding:9px 14px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer;display:none}
+</style>
+<script>
+/* FIX b36: أي فشل في تشغيل الصوت يبان للمستخدم، ومش بيتخفي في catch فاضي */
+(function(){
+  var fails=0;
+  function warn(){
+    var w=document.getElementById('sbl-audio-warn');
+    if(!w){ w=document.createElement('div'); w.id='sbl-audio-warn';
+      w.textContent='المتصفح منع تشغيل الصوت — اضغط هنا لتشغيله';
+      w.onclick=function(){ unlock(true); };
+      document.body.appendChild(w); }
+    w.style.display='block';
+    try{ if(window.__toast) window.__toast('الصوت متوقف — اضغط الشريط الأحمر'); }catch(e){}
+  }
+  window.__sblAudioWarn=warn;
+  function unlock(fromTap){
+    var els=document.querySelectorAll('audio,video'); var ok=0;
+    Array.prototype.forEach.call(els,function(el){
+      if(!el.srcObject) return;
+      var p=el.play(); if(p&&p.then){ p.then(function(){ok++;}).catch(function(){}); }
+    });
+    if(fromTap){ var w=document.getElementById('sbl-audio-warn'); if(w) w.style.display='none'; }
+    return ok;
+  }
+  window.__sblAudioUnlock=unlock;
+  var P=HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play=function(){
+    var self=this, r=P.apply(this,arguments);
+    if(r&&r.catch){ r.catch(function(e){ fails++; window.__sblPlayFails=fails; warn(); }); }
+    return r;
+  };
+  document.addEventListener('click',function(){ unlock(true); },true);
+  document.addEventListener('touchstart',function(){ unlock(true); },true);
+})();
+</script>
 </head>
 <body>
 <script>
@@ -432,7 +471,7 @@ function startStudent(opts){
 
   var wrap=document.createElement('div'); wrap.className='sbl-stu-wrap';
   wrap.innerHTML=''
-   +'<div class="sbl-stu-bar"><b>سبورة إنفينيتي</b><span class="sbl-pill" id="s-conn">بيدخل…</span><span class="sbl-pill" id="s-perm">القلم: مقفول</span><span class="sbl-pill" id="s-mic">المايك: مقفول</span><span class="sp"></span><span class="sbl-pill" id="s-nm">—</span><button class="sbl-btn s" id="s-micbtn">🎤</button><button class="sbl-btn s" id="s-spkbtn">🔊</button><button class="sbl-btn s" id="s-clearbtn">🧽 مسح كتابتي</button><button class="sbl-btn s" id="s-chatbtn">💬 الشات</button></div>'
+   +'<div class="sbl-stu-bar"><b>سبورة إنفينيتي</b><span class="sbl-pill" id="s-conn">بيدخل…</span><span class="sbl-pill" id="s-perm">القلم: مقفول</span><span class="sbl-pill" id="s-mic">المايك: مقفول</span><span class="sp"></span><span class="sbl-pill" id="s-nm">—</span><button class="sbl-btn s" id="s-micbtn">🎤</button><button class="sbl-btn s" id="s-spkbtn">🔊</button><button class="sbl-btn s" id="s-clearbtn">🧽 مسح كتابتي</button><button class="sbl-btn s" id="s-ersbtn">⌫ ممحاة</button><button class="sbl-btn s" id="s-chatbtn">💬 الشات</button></div>'
    +'<div class="sbl-stu-main"><canvas id="s-cv"></canvas><div class="sbl-lock" id="s-lock">القلم مقفول — المدرس لسه ماسمحش لك</div></div>'
    +'<div class="sbl-stu-side" id="s-side">'
      +'<div class="sbl-kv"><span>صوت المدرس</span><b><canvas class="sbl-meter" id="s-m1" width="220" height="26"></canvas></b></div>'
@@ -468,8 +507,9 @@ function startStudent(opts){
     var w,h;
     if(W/H>ar){ h=H; w=Math.round(H*ar); } else { w=W; h=Math.round(W/ar); }
     var nw=Math.max(320,Math.round(w*DPR)), nh=Math.max(180,Math.round(h*DPR));
+    /* FIX: always set the CSS box (it is what maps the touch point to the canvas), even when the backing store size is unchanged */
+    try{ cv.style.setProperty('width',w+'px','important'); cv.style.setProperty('height',h+'px','important'); }catch(e){ cv.style.width=w+'px'; cv.style.height=h+'px'; }
     if(Math.abs(nw-cv.width)<2 && Math.abs(nh-cv.height)<2) return;
-    cv.style.width=w+'px'; cv.style.height=h+'px';
     cv.width=nw;
     cv.height=nh;
     try{ var SP=window.__sblStuPaths||{}; for(var id in SP){ var e=SP[id]; if(e&&e.lastRaw) e.last=sblFit([e.lastRaw], e.ar, cv.width, cv.height)[0]; } }catch(e){}
@@ -510,6 +550,12 @@ function startStudent(opts){
     else { sy=H; sx=H*srcA; dx=(W-sx)/2; }
     var out=[]; for(var i=0;i<pts.length;i++){ out.push([dx+pts[i][0]*sx, dy+pts[i][1]*sy]); } return out;
   }
+  var BOARD_REF_W=1366;
+  function inkW(s, drawWpx){
+    var w=(s&&typeof s.w==='number')?s.w:2.4;
+    if(w>0.05) w = w/BOARD_REF_W;              /* قيمة قديمة بالبكسل */
+    return Math.max(1, w*(drawWpx||1));
+  }
   function sblSmoothPath(ctx,m){ if(!m||!m.length) return; ctx.moveTo(m[0][0],m[0][1]);
   if(m.length===2){ ctx.lineTo(m[1][0],m[1][1]); return; }
   for(var i=1;i<m.length-1;i++){ var mx=(m[i][0]+m[i+1][0])/2, my=(m[i][1]+m[i+1][1])/2; ctx.quadraticCurveTo(m[i][0],m[i][1],mx,my); }
@@ -519,7 +565,9 @@ function paintStream(kind, s){
     if(!s||!s.id) return;
     var pts=(s.pts||[]).slice(), st=stuPaths[s.id];
     ctx.lineCap='round'; ctx.lineJoin='round';
-    ctx.strokeStyle=s.color||'#12233d'; ctx.lineWidth=Math.max(1,(s.w||2.2)*DPR);
+    ctx.strokeStyle=s.color||'#12233d';
+    var _fw2=(function(a){ var W=cv.width,H=cv.height,d=W/(H||1); return (a&&a>0.2)?(a>d?W:H*a):W; })(s.ar);
+    ctx.lineWidth=inkW(s,_fw2);
     if(kind==='stroke'){
       if(!pts.length) return;
       var fm=sblFit(pts,s.ar,cv.width,cv.height);
@@ -547,7 +595,8 @@ function paintStream(kind, s){
     if(!s.pts||!s.pts.length) return;
     ctx.lineCap='round'; ctx.lineJoin='round';
     ctx.strokeStyle=s.color||'#12233d';
-    ctx.lineWidth=Math.max(1,(s.w||2.2)*DPR);
+    var _fw=(function(a){ var W=cv.width,H=cv.height,d=W/(H||1); return (a&&a>0.2)?(a>d?W:H*a):W; })(s.ar);
+    ctx.lineWidth=inkW(s,_fw);
     var m=sblFit(s.pts, s.ar||(cv.width/(cv.height||1)), cv.width, cv.height);
     ctx.beginPath(); ctx.moveTo(m[0][0],m[0][1]);
     sblSmoothPath(ctx,m); ctx.stroke();
@@ -561,17 +610,30 @@ function paintStream(kind, s){
     var l=$('s-lock'); l.textContent = write?'القلم مفتوح — اكتب براحتك':'القلم مقفول — المدرس لسه ماسمحش لك'; l.className='sbl-lock'+(write?' ok':''); }
   function applyTalk(){
     talk = !!(allowed && want);
+    /* FIX b36: لو المدرس سمح والمايك مش متسجل، نحاول نجيبه تاني */
+    if(allowed && want && !micTrack){
+      micStream().then(function(r){ mic=r.stream; micTrack=mic.getAudioTracks()[0]; if(micTrack) micTrack.enabled=true; applyTalk(); }).catch(function(){});
+    }
     var changed=stuSender?stuSender.replaceTrack(talk?micTrack:null).catch(function(){}):Promise.resolve();
     if(micTrack) micTrack.enabled=talk;
-    var e=$('s-mic'); if(e){ e.textContent='المايك: '+(talk?'شغال':'مقفول'); e.className='sbl-pill '+(talk?'ok':'bad'); }
-    var b=$('s-micbtn'); if(b){ b.textContent = talk?'🎤 شغال':'🎤 مقفول'; b.className='sbl-btn s'+(talk?' p':''); }
+    var e=$('s-mic'); if(e){ e.textContent='المايك: '+(talk?'شغال':(allowed?'اضغط لتشغيله':'مقفول')); e.className='sbl-pill '+(talk?'ok':'bad'); }
+    var b=$('s-micbtn');
+    if(b){
+      b.textContent = talk?'🎤 شغال':(allowed?'🎤 اضغط لتشغيل المايك':'🎤 مقفول');
+      b.className='sbl-btn s'+(talk?' p':(allowed?' sbl-need':''));
+      if(allowed && !talk){ b.style.outline='3px solid #e74c3c'; b.style.animation='sblPulse 1.1s infinite'; }
+      else { b.style.outline=''; b.style.animation=''; }
+    }
     return changed;
   }
   function setTalk(t){ allowed=!!t; want=!!t; applyTalk();
     toast(t?'المايك شغال — تقدر تتكلم':'المدرس قفل المايك'); }
 
   var attemptToken=0, retryTimer=null, joined=false, sessionClosed=false, joining=false;
-  var sid=(function(){try{var v=sessionStorage.getItem('sbl_sid');if(v&&/^[0-9a-f]{32}$/.test(v))return v;}catch(e){}var nn=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(x){return x.toString(16).padStart(2,'0');}).join('');try{sessionStorage.setItem('sbl_sid',nn);}catch(e){}return nn;})();
+  var sid=(function(){/* FIX b36: الهوية تتخزن في localStorage مش sessionStorage — عشان لو الطالب قفل الصفحة ورجع، المدرس يعرفه ويكمّل السماح بدل ما يبقى طالب جديد */
+    try{var v=localStorage.getItem('sbl_sid')||sessionStorage.getItem('sbl_sid');if(v&&/^[0-9a-f]{32}$/.test(v)){try{localStorage.setItem('sbl_sid',v);}catch(e){}return v;}}catch(e){}
+    var nn=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(x){return x.toString(16).padStart(2,'0');}).join('');
+    try{localStorage.setItem('sbl_sid',nn);}catch(e){} try{sessionStorage.setItem('sbl_sid',nn);}catch(e){} return nn;})();
   var iceQueue=[], mediaDisconnectTimer=null, keySeq=0, resetAtKey=false, firstTalkAfterReconnect=false;
   window.__stu={get pc(){return pc;},get conn(){return conn;},get mic(){return micTrack;}};
   function disposeAudio(el,stream){
@@ -666,10 +728,12 @@ function paintStream(kind, s){
     if(d.t==='cur'||d.t==='sab-start'||d.t==='sab-stop'){ if(window.__sabShare) window.__sabShare.studentData(d); }
     else if(d.t==='perm-write') setPerm(d.v);
     else if(d.t==='perm-talk'){
-      if(firstTalkAfterReconnect){ firstTalkAfterReconnect=false; allowed=!!d.v; applyTalk(); }
+      if(firstTalkAfterReconnect){ firstTalkAfterReconnect=false; allowed=!!d.v; want=!!d.v; applyTalk(); /* FIX b36: auto-open mic after rejoin */ }
       else setTalk(d.v);
     }
     else if(d.t==='clear-teacher-layer'){ window.__tStrokes=[]; window.__tAcc={}; try{ replayAll(); }catch(e){} }
+    /* FIX b38: المدرس لما يمسح كتابة الطلبة، الصفحة عند الطالب تمسح كمان (كانت بتفضل زي ما هي) */
+    else if(d.t==='clr-all'){ strokes=[]; mine=null; window.__sblStuPaths={}; window.__tStrokes=[]; window.__tAcc={}; try{ replayAll(); }catch(e){} try{ toast('المدرس مسح الكتابة'); }catch(e){} }
     else if(d.t==='st-begin'||d.t==='st-part'||d.t==='st-end'){ paintStream(d.t, d.s); }
     else if(d.t==='stroke'){ paintStream('stroke', d.s); }
     else if(d.t==='key'){
@@ -678,7 +742,10 @@ function paintStream(kind, s){
         if(stamp!==keySeq) return;
         baseImg=im;
         window.__tStrokes=[]; window.__tAcc={}; window.__sblStuPaths={}; if(resetAtKey) strokes=[];
-        resetAtKey=false; redraw();
+        resetAtKey=false;
+        try{ var ar=(im.naturalWidth||im.width)/(im.naturalHeight||im.height);
+          if(ar>0 && Math.abs(ar-(window.__lastBoardAR||0))>0.01){ window.__lastBoardAR=ar; window.__forceFit=true; fit(); } }catch(e){} /* FIX: re-fit when the board aspect ratio changes */
+        redraw();
       };
       im.src=d.img;
     }
@@ -750,6 +817,12 @@ function paintStream(kind, s){
     var v=(el.value||'').trim(); if(!v) return; el.value='';
     sig({t:'chat', text:v});
   }
+  /* FIX b37: نبضة حياة كل نص ثانية + إشعار خروج فوري — عشان المدرس يشيل الطالب من القائمة فورًا */
+  setInterval(function(){ try{ if(conn&&conn.open) sig({t:'hb'}); }catch(e){} }, 500);
+  function sblBye(){ try{ if(conn&&conn.open) sig({t:'bye'}); }catch(e){} }
+  window.addEventListener('pagehide',sblBye); window.addEventListener('beforeunload',sblBye);
+
+
   $('s-micbtn').onclick=function(){ if(!allowed){ toast('المدرس لسه ما سمحش لك تتكلم'); return; } want=!want; applyTalk(); };
   $('s-spkbtn').onclick=function(){ spkOn=!spkOn; if(teacherEl) teacherEl.muted=!spkOn; if(classEl) classEl.muted=!spkOn;
     this.textContent = spkOn?'🔊':'🔇'; toast(spkOn?'الصوت شغال':'الصوت مقفول'); };
@@ -763,15 +836,65 @@ function paintStream(kind, s){
     ctx.lineCap='round'; ctx.lineJoin='round';
     for(var i=0;i<L.length;i++){ var t=L[i]; if(!t.pts||!t.pts.length) continue;
       var m=sblFit(t.pts,t.ar,cv.width,cv.height);
-      ctx.strokeStyle=t.color||'#12233d'; ctx.lineWidth=Math.max(1,(t.w||2.2)*DPR);
+      ctx.strokeStyle=t.color||'#12233d'; var _fw3=(function(a){ var W=cv.width,H=cv.height,d=W/(H||1); return (a&&a>0.2)?(a>d?W:H*a):W; })(t.ar); ctx.lineWidth=inkW(t,_fw3);
       ctx.beginPath(); ctx.moveTo(m[0][0],m[0][1]);
       sblSmoothPath(ctx,m); ctx.stroke(); }
   }
+  /* ===== b39: ممحاة للطالب — تمسح خطوطه هو بس (__mine) ===== */
+  var erasing=false;
+  window.__stuSent=[];
+  function segDist(px,py,x1,y1,x2,y2){
+    var dx=x2-x1, dy=y2-y1, L2=dx*dx+dy*dy;
+    var t=L2?((px-x1)*dx+(py-y1)*dy)/L2:0; t=Math.max(0,Math.min(1,t));
+    var qx=x1+t*dx, qy=y1+t*dy; var ex=px-qx, ey=py-qy;
+    return Math.sqrt(ex*ex+ey*ey);
+  }
+  function hitOwn(px,py){
+    for(var i=strokes.length-1;i>=0;i--){
+      var s=strokes[i];
+      if(!s || !s.__mine || !s.pts || !s.pts.length) continue;
+      var m=sblFit(s.pts, s.ar||(cv.width/(cv.height||1)), cv.width, cv.height);
+      var tol=Math.max(9, inkW(s, Math.max(cv.width,cv.height))*1.6 + 6);
+      if(m.length===1){ var dx=m[0][0]-px, dy=m[0][1]-py; if(Math.sqrt(dx*dx+dy*dy)<=tol) return i; continue; }
+      for(var k=1;k<m.length;k++){ if(segDist(px,py,m[k-1][0],m[k-1][1],m[k][0],m[k][1])<=tol) return i; }
+    }
+    return -1;
+  }
+  function eraseAtPoint(px,py){
+    var i=hitOwn(px,py);
+    if(i<0) return false;
+    var s=strokes[i];
+    strokes.splice(i,1);
+    try{ window.__myStrokes=(window.__myStrokes||[]).filter(function(z){ return z!==s; }); }catch(e){}
+    redraw();
+    try{ var m={t:'erase-mine', ids:[s.id]}; window.__stuSent.push(m); sig(m); }catch(e){}
+    return true;
+  }
+  function eraseAllMine(){
+    var n=0;
+    try{
+      var _m=window.__myStrokes||[];
+      var ids=_m.map(function(x){ return x.id; });
+      strokes=strokes.filter(function(x){ return _m.indexOf(x)<0 && !x.__mine; });
+      window.__myStrokes=[];
+      if(ids.length){ var m={t:'erase-mine', ids:ids}; window.__stuSent.push(m); sig(m); }
+      n=ids.length;
+      replayAll();
+    }catch(e){}
+    return n;
+  }
+  function setErasing(v){
+    erasing=!!v;
+    try{ var b=$('s-ersbtn'); if(b){ b.style.background = erasing?'#7d3c98':'#ffffff22'; b.textContent = erasing?'⌫ ممحاة (شغالة)':'⌫ ممحاة'; } }catch(e){}
+    try{ cv.style.cursor = erasing?'cell':'crosshair'; }catch(e){}
+    if(erasing) toast('الممحاة شغالة — المس كتابتك بس');
+  }
   $('s-clearbtn').onclick=function(){
-    try{ window.__myStrokes=[]; replayAll(); }catch(e){}
+    var _n=eraseAllMine();
     try{ sig({t:'clear-mine'}); }catch(e){}
-    toast('اتمسحت كتابتك — المدرس شاف المسح');
+    toast(_n?('اتمسحت '+_n+' خط من كتابتك'):'مفيش كتابة ليك تتمسح');
   };
+  $('s-ersbtn').onclick=function(){ setErasing(!erasing); };
   $('s-chatbtn').onclick=function(){ if(!chatBox) addChat({from:'المدرس',text:'الشات جاهز — اكتب سؤالك.'}); chatBox.scrollIntoView({behavior:'smooth'}); };
 
   /* drawing */
@@ -788,14 +911,27 @@ function paintStream(kind, s){
     var r=cv.getBoundingClientRect(); return r.width/(r.height||1);
   }
   cv.addEventListener('pointerdown',function(e){
+    if(erasing){
+      try{ cv.setPointerCapture(e.pointerId); }catch(x){}
+      var r0=cv.getBoundingClientRect();
+      var hit=eraseAtPoint(e.clientX-r0.left, e.clientY-r0.top);
+      if(!hit) toast('ده مش خطك — مش هيتشال');
+      return;
+    }
     if(!write){ toast('مش مسموح لك تكتب — استنى المدرس يسمح لك'); return; }
     var r=cv.getBoundingClientRect();
-    mine={id:'s'+Date.now()+Math.floor(Math.random()*999),color:'#7d3c98',w:2.4,ar:boardARForInk(),pts:[boardPoint(e)]};
+    mine={id:'s'+Date.now()+Math.floor(Math.random()*999),color:'#7d3c98',w:(2.4/1366),ar:boardARForInk(),pts:[boardPoint(e)]};
     window.__stuPend=[mine.pts[0]]; window.__stuLastSend=0;
     try{ cv.setPointerCapture(e.pointerId); }catch(x){}
     sig({t:'st-begin', s:{id:mine.id, ar:mine.ar, color:mine.color, w:mine.w, pts:[mine.pts[0]]}});
   });
   cv.addEventListener('pointermove',function(e){
+    if(erasing){
+      if(e.buttons===0 && e.pointerType==='mouse') return;
+      var rr=cv.getBoundingClientRect();
+      eraseAtPoint(e.clientX-rr.left, e.clientY-rr.top);
+      return;
+    }
     if(!mine) return;
     var r=cv.getBoundingClientRect();
     var evs=(e.getCoalescedEvents&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
@@ -808,12 +944,35 @@ function paintStream(kind, s){
     }
   });
   cv.addEventListener('pointerup',function(){
-    if(!mine) return; var s=mine; mine=null; strokes.push(s); redraw();
+    if(!mine) return; var s=mine; mine=null; s.__mine=true; strokes.push(s); redraw();
     var q=window.__stuPend; window.__stuPend=[];
-    (window.__myStrokes=window.__myStrokes||[]).push({ar:s.ar,color:s.color,w:s.w,pts:s.pts.slice()});
+    (window.__myStrokes=window.__myStrokes||[]).push(s); /* FIX: keep the same object so clear can remove it from strokes */
     sig({t:'st-end', s:{id:s.id, ar:s.ar, color:s.color, w:s.w, pts:q}});
   });
 
+  /* selftest — inactive unless the URL hash contains #selftest */
+  try{
+    if(location.hash.indexOf('selftest')>=0){
+      window.__stuTest={
+        seed:function(){
+          strokes=[]; window.__myStrokes=[];
+          var ar=boardARForInk();
+          function mk(col,pts){ return {id:'t'+Math.random().toString(36).slice(2),color:col,w:2.4/1366,ar:ar,pts:pts}; }
+          var a=mk('#7d3c98',[[0.20,0.20],[0.30,0.32],[0.40,0.20]]); a.__mine=true;
+          var b=mk('#7d3c98',[[0.62,0.62],[0.72,0.72]]); b.__mine=true;
+          var t=mk('#12233d',[[0.50,0.10],[0.50,0.90]]); t.name='المدرس';
+          strokes.push(a,b,t); window.__myStrokes=[a,b];
+          redraw();
+          return {all:strokes.length,mine:window.__myStrokes.length};
+        },
+        eraseAt:function(nx,ny){ return eraseAtPoint(nx*cv.width, ny*cv.height); },
+        eraseAll:function(){ return eraseAllMine(); },
+        toggle:function(v){ setErasing(v); return erasing; },
+        count:function(){ return {all:strokes.length,mine:(window.__myStrokes||[]).length}; },
+        sent:function(){ return window.__stuSent.slice(); }
+      };
+    }
+  }catch(e){}
   $('s-go').onclick=join;
   $('s-nm-in').addEventListener('keydown',function(e){ if(e.key==='Enter') join(); });
   fit(); setPerm(true); setTalk(false);
@@ -968,20 +1127,51 @@ function say(t){
 (function(){
   if(document.getElementById('sblcam-css')) return;
   var st=document.createElement('style'); st.id='sblcam-css';
-  st.textContent='#sab-stu-stage.sab-full-share .sbl-stu-main{display:none!important}'
+  st.textContent='#sab-stu-stage.sab-full-share .sbl-stu-main{flex:0 0 40%!important;min-width:0!important}' /* FIX: no display!important so the inline display:none (video-only) wins */ /* FIX: board canvas stays visible during a share */
    +'#sab-stu-stage.sab-full-share #sab-received{display:block!important;flex:1 1 100%!important;border-inline-start:0!important;min-height:0!important}'
    +'#sbl-relay.sab-full{left:0!important;right:0!important;top:0!important;bottom:0!important;width:auto!important;border-radius:0!important;z-index:2147482500}';
   (document.head||document.documentElement).appendChild(st);
 })();
+function liveShareTrack(){                      /* FIX: a share counts only while a live video track is attached */
+  var v=document.getElementById('sab-svid');
+  if(!v||!v.srcObject) return false;
+  try{ var ts=v.srcObject.getVideoTracks?v.srcObject.getVideoTracks():[];
+    for(var i=0;i<ts.length;i++){ if(ts[i].readyState==='live') return true; } }catch(e){}
+  return false;
+}
 function applyLayout(){
   var stage=document.getElementById('sab-stu-stage'); if(!stage) return;
   var mode=window.__sblStuMode||'';
   var screen=(mode==='monitor'||mode==='window'||mode==='browser'||mode==='display');
-  stage.classList.toggle('sab-full-share',screen);
-  if(mode==='board'||!mode) stage.classList.remove('sab-has-share');
   var relay=document.getElementById('sbl-relay');
-  if(relay&&relay.style.display==='block'){ stage.classList.add('sab-full-share'); var m=document.querySelector('.sbl-stu-main'); if(m) m.style.display='none'; }
+  var relayOn=!!(relay&&relay.style.display==='block');
+  var share=!!((screen&&liveShareTrack())||relayOn);   /* FIX: no live track -> no video stage */
+  var _sig=mode+'|'+share+'|'+(document.getElementById('sab-svid')&&document.getElementById('sab-svid').srcObject?1:0);
+  if(_sig===window.__sblLayoutSig) return; window.__sblLayoutSig=_sig;
+  stage.classList.toggle('sab-full-share',share);
+  if(share) stage.classList.add('sab-has-share'); else stage.classList.remove('sab-has-share');
+  window.__sblVideoOnly = !!(screen && liveShareTrack());   /* FIX: one view at a time */
+  var rec=document.getElementById('sab-received'); if(rec) rec.style.display=share?'':'none';
+  try{ window.__forceFit=true; if(typeof fit==='function') fit(); }catch(e){}
+  if(!share || window.__sblVideoOnly){ try{   /* FIX: undo the forced full-size styles left behind by the share overlay */
+    var _m=document.querySelector('.sbl-stu-main');
+    if(_m){ ['position','left','top','width','height','padding','background','z-index','min-height','flex','display','visibility','opacity'].forEach(function(k){ _m.style.removeProperty(k); }); }
+    var _c=document.getElementById('s-cv');
+    if(_c){ ['display','visibility','opacity','pointer-events','position','left','top','transform','max-height','background','box-shadow','border-radius'].forEach(function(k){ _c.style.removeProperty(k); }); } /* keep width/height: they come from fit() */
+    window.__forceFit=true; if(typeof fit==='function') fit();
+  }catch(e){} }
+  var m=document.querySelector('.sbl-stu-main');
+  if(m) m.style.display = window.__sblVideoOnly ? 'none' : '';   /* FIX: hide the board while a real screen share is live */
 }
+function hookVideoState(){   /* FIX: the stream can attach after the share message, so re-layout on the video's own events */
+  var v=document.getElementById('sab-svid');
+  if(v && !v.__sblHooked){ v.__sblHooked=1;
+    ['loadedmetadata','loadeddata','playing','resize','emptied','pause'].forEach(function(ev){
+      v.addEventListener(ev,function(){ window.__sblLayoutSig=''; try{ applyLayout(); }catch(e){} });
+    });
+  }
+}
+setInterval(function(){ hookVideoState(); try{ applyLayout(); }catch(e){} }, 800);
 function hookShare(){
   var S=window.__sabShare;
   if(!S||S.__sblWrapped) return;
@@ -1085,7 +1275,8 @@ function camBtn(){ return $('s-cambtn'); }
 function scrBtn(){ return $('s-scrbtn'); }
 function paintBtns(){
   var b=camBtn(); if(b){ b.textContent=camOn?'📷 الكاميرا: شغالة':'📷 الكاميرا: مقفولة'; b.className='sbl-btn s'+(camOn?' p':''); }
-  var s=scrBtn(); if(s){ s.textContent=scrOn?'🖥️ بتشارك شاشتك':'🖥️ شارك شاشتك'; s.className='sbl-btn s'+(scrOn?' p':''); }
+  var s=scrBtn(); if(s){ if(!scrSupported()){ s.textContent='🖥️ مشاركة الشاشة مش متاحة على المتصفح ده'; s.disabled=true; s.style.opacity='.55'; }
+    else { s.disabled=false; s.style.opacity=''; s.textContent=scrOn?'🖥️ بتشارك شاشتك':'🖥️ شارك شاشتك'; s.className='sbl-btn s'+(scrOn?' p':''); } } /* FIX */
 }
 function toggleCam(){
   if(camOn){
@@ -1110,7 +1301,9 @@ function toggleCam(){
       paintBtns(); upOffer();
     }).catch(function(){ say('الكاميرا مش متاحة أو الإذن مرفوض — السبورة شغالة عادي'); });
 }
+function scrSupported(){ return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia==='function'); }
 function toggleScr(){
+  if(!scrSupported()){ say('مشاركة الشاشة مش متاحة على المتصفح ده — افتح الجلسة من كمبيوتر لو محتاج تشارك شاشتك'); return; } /* FIX: clear message instead of a dead button */
   if(scrOn){
     scrOn=false;
     if(scrSender){ try{ scrSender.replaceTrack(null); }catch(e){} }
@@ -1138,6 +1331,8 @@ function buttons(){
   var mic=$('s-micbtn');
   var b=document.createElement('button'); b.className='sbl-btn s'; b.id='s-cambtn'; b.textContent='📷 الكاميرا: مقفولة'; b.onclick=toggleCam;
   var s=document.createElement('button'); s.className='sbl-btn s'; s.id='s-scrbtn'; s.textContent='🖥️ شارك شاشتك'; s.onclick=toggleScr;
+  if(!scrSupported()){ s.textContent='🖥️ مشاركة الشاشة مش متاحة على المتصفح ده'; s.disabled=true; s.style.opacity='.55'; s.title='المتصفح ده مش بيدعم التقاط الشاشة — جرّب من كمبيوتر'; } /* FIX */
+  else if(scrOn){ s.textContent='🖥️ بتشارك شاشتك'; s.className='sbl-btn s p'; }
   if(mic&&mic.nextSibling){ bar.insertBefore(b,mic.nextSibling); bar.insertBefore(s,b.nextSibling); }
   else { bar.appendChild(b); bar.appendChild(s); }
   paintBtns();
@@ -1167,7 +1362,7 @@ function relayShow(d){
     return;
   }
   el.classList.add('sab-full');
-  var mm=document.querySelector('.sbl-stu-main'); if(mm) mm.style.display='none';
+  var mm=document.querySelector('.sbl-stu-main'); if(mm) mm.style.display=''; /* FIX: keep the board canvas mounted during a relay */
   var stg=document.getElementById('sab-stu-stage'); if(stg) stg.classList.add('sab-full-share');
   $('sbl-relay-n').textContent='شاشة: '+(d.name||'طالب');
   el.style.display='block';
@@ -1219,6 +1414,9 @@ setInterval(function(){
   function place(){
     var st=document.getElementById('sab-stu-stage');
     if(!st || !st.classList.contains('sab-has-share')) return false;
+    var _md=window.__sblStuMode||'';
+    if(!(_md==='monitor'||_md==='window'||_md==='browser'||_md==='display')) return false; /* FIX: a board share must never stretch the canvas over the video pane */
+    if(window.__sblVideoOnly) return false;   /* FIX: video-only layout must not be overridden */
     var rec=document.getElementById('sab-received');
     var main=st.querySelector('.sbl-stu-main');
     var cv=document.getElementById('s-cv');
